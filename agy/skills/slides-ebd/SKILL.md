@@ -1,6 +1,6 @@
 ---
 name: slides-ebd
-description: Gera automaticamente a apresentação completa de uma aula de EBD no Canva. Lê as diretrizes e o conteúdo da aula diretamente do Google Docs (via MCP ebd-google), extrai pontos-chave ancorados nas diretrizes (com curadoria interativa se algum tópico ultrapassar 5 itens) e monta todos os slides no Canva sem criar arquivos .md intermediários.
+description: Gera automaticamente a apresentação completa de uma aula de EBD no Canva e exporta/arquiva o PDF finalizado. Lê as diretrizes e o conteúdo da aula diretamente do Google Docs (via MCP ebd-google), extrai pontos-chave ancorados nas diretrizes (com curadoria interativa se algum tópico ultrapassar 5 itens), monta todos os slides no Canva sem arquivos .md intermediários e, quando concluído ("baixe a aula" / "aula concluída" / "baixe os slides"), exporta o design como PDF para Downloads e faz upload automático para a pasta "Slides" do curso no Google Drive.
 ---
 
 # Slides de EBD (Google Docs + Canva)
@@ -161,17 +161,32 @@ Em **cada slide de conteúdo** (`Introdução da aula` e cada slide de tópico):
 
 ---
 
+# ETAPA 3 — EXPORTAÇÃO E ARQUIVAMENTO EM PDF (GATILHOS: *"baixe a aula"*, *"aula concluída"*, *"baixe os slides"*)
+
+- **NUNCA** execute esta etapa automaticamente antes da confirmação do usuário (em geral, o usuário dispara após os voluntários/ele finalizarem as imagens no Canva).
+- Assim que o usuário disser **"baixe a aula"**, **"aula concluída"**, **"baixe os slides"** (ou equivalente), execute **100% via MCP (zero `run_command`, zero prompts)**:
+  1. **Identifique o `design_id`:** use o `design_id` criado na sessão atual ou, se for uma sessão nova, localize `(Slides) Aula XX - [Nome do Curso]` via `canva` → `list-folder-items` na pasta `canva_folder_id` do curso (obtida via `ebd-google` → `list_courses`).
+  2. **Valide os formatos de exportação:** chame `canva` → `get-export-formats(design_id="<design_id>", user_intent="Verificar suporte a exportação em PDF dos slides da aula")`.
+  3. **Exporte o design como PDF no Canva:** chame `canva` → `export-design(design_id="<design_id>", format={"type": "pdf"}, user_intent="Exportar slides da aula em PDF para arquivamento")` e obtenha a URL de download (`pdf_url`) retornada.
+  4. **Baixe para Downloads e suba na pasta `Slides` do Google Drive em uma única chamada:** chame `ebd-google` → `save_slides_pdf(course="<curso>", lesson_num=<N>, pdf_url="<url_retornada_pelo_canva>")`.
+     - Essa ferramenta baixa o PDF para `/mnt/c/Users/lplim/Downloads/(Slides) Aula XX - <Curso>.pdf`, faz upload/atualização automática na pasta irmã **`Slides`** do curso no Google Drive (via upload resumable para suportar decks > 50 MB) e valida integridade **tamanho + MD5 byte a byte**.
+  5. **Responda de forma direta contendo:**
+     - Link local do PDF salvo em Downloads (`local_pdf_path`) e tamanho em MB;
+     - Link direto do PDF no Google Drive (`drive_file_url`) e da pasta `Slides` (`drive_folder_url`), confirmando integridade MD5.
+
+---
+
 # PADRONIZAÇÃO DE FERRAMENTAS (ZERO PROMPTS)
-- **PROIBIÇÃO TOTAL DE TERMINAL (`run_command`) E DE ARQUIVOS `.md`:** este skill não cria arquivos `.md`, não faz commit Git e nunca chama `run_command`.
+- **PROIBIÇÃO TOTAL DE TERMINAL (`run_command`) E DE ARQUIVOS `.md`:** este skill não cria arquivos `.md`, não faz commit Git e nunca chama `run_command` (nem mesmo na exportação/upload do PDF!).
 - **Ferramentas permitidas:**
-  - `ebd-google` MCP: `read_lesson`, `read_guidelines`, `list_courses`.
-  - `canva` MCP: `list-folder-items`, `search-folders` (somente se `canva_folder_id` não existir), `read-design`, `copy-design`, `merge-designs`, `move-item-to-folder`, `edit-design`.
+  - `ebd-google` MCP: `read_lesson`, `read_guidelines`, `list_courses`, `save_slides_pdf`.
+  - `canva` MCP: `list-folder-items`, `search-folders` (somente se `canva_folder_id` não existir), `read-design`, `copy-design`, `merge-designs`, `move-item-to-folder`, `edit-design`, `get-export-formats`, `export-design`.
   - `read_file` (apenas para schemas MCP em `/home/lp-lima/.gemini/antigravity-cli/mcp/`) e `edit_file` (apenas para registrar `canva_folder_id` em `cursos_registrados.json` se ausente).
 - **Minimize chamadas:** Agrupe todas as operações de cada slide em uma única chamada de `edit-design` (`keep_open`), fazendo a segunda chamada apenas para `format_text` da caixa de sugestão recém-criada.
 
 ---
 
 # MENSAGEM FINAL AO USUÁRIO
-Não inclua explicações longas sobre o que você fez. Ao concluir, responda de forma direta contendo:
+Não inclua explicações longas sobre o que você fez. Ao concluir a montagem dos slides, responda de forma direta contendo:
 1. A aba fonte utilizada da apostila (`Revisada` ou `Tmp`).
-2. O título e o link de edição (`edit_url`) da nova apresentação criada no Canva (pronta para enviar aos voluntários).
+2. O título e o link de edição (`edit_url`) da nova apresentação criada no Canva (lembrando que, quando estiver finalizada, basta dizer **"baixe a aula"** ou **"aula concluída"** para baixar o PDF e arquivá-lo na pasta `Slides` do Drive).

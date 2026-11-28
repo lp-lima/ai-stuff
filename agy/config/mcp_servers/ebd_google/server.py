@@ -1934,6 +1934,220 @@ def tool_export_lesson_pdf(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _resumable_upload_pdf(
+    s: AuthorizedSession, target_file_id: str, local_pdf_path: str, total_bytes: int
+) -> Dict[str, Any]:
+    """Upload large PDF files (e.g., 50+ MB Canva slide decks) reliably via Drive resumable upload."""
+    init_resp = s.patch(
+        f"https://www.googleapis.com/upload/drive/v3/files/{target_file_id}"
+        "?uploadType=resumable&fields=id,name,size,md5Checksum,webViewLink",
+        headers={
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": "application/pdf",
+            "X-Upload-Content-Length": str(total_bytes),
+        },
+        json={},
+        timeout=60,
+    )
+    if init_resp.status_code not in (200, 201) or "Location" not in init_resp.headers:
+        raise RuntimeError(
+            f"Erro ao iniciar upload resumable no Drive ({init_resp.status_code}): {init_resp.text[:400]}"
+        )
+    upload_url = init_resp.headers["Location"]
+
+    chunk_size = 8 * 1024 * 1024  # 8 MB (multiple of 256 KB as required by Google Drive API)
+    offset = 0
+    final_meta: Optional[Dict[str, Any]] = None
+    with open(local_pdf_path, "rb") as f:
+        while offset < total_bytes:
+            chunk = f.read(chunk_size)
+            if not chunk:
+                break
+            end = offset + len(chunk) - 1
+            resp = s.put(
+                upload_url,
+                headers={
+                    "Content-Type": "application/pdf",
+                    "Content-Length": str(len(chunk)),
+                    "Content-Range": f"bytes {offset}-{end}/{total_bytes}",
+                },
+                data=chunk,
+                timeout=180,
+            )
+            if resp.status_code in (200, 201):
+                final_meta = resp.json()
+                break
+            if resp.status_code == 308:
+                offset = end + 1
+                continue
+            raise RuntimeError(
+                f"Erro durante upload resumable ({resp.status_code} no offset {offset}): {resp.text[:400]}"
+            )
+
+    if not final_meta:
+        raise RuntimeError("Upload resumable terminou sem retornar metadados finais do arquivo.")
+    return final_meta
+
+
+def tool_save_slides_pdf(args: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Baixa o PDF de slides exportado do Canva (via URL retornada por `canva/export-design`)
+    para /mnt/c/Users/lplim/Downloads e salva/atualiza na pasta irmã 'Slides' do curso no
+    Google Drive com upload resumable (suporta decks >50 MB) e validação MD5 byte a byte.
+    """
+    course_key, course_info = resolve_course(args["course"])
+    lesson_num = int(args["lesson_num"])
+    pdf_url = (args.get("pdf_url") or "").strip()
+    custom_filename = (args.get("filename") or "").strip()
+    downloads_dir = args.get("downloads_dir") or DOWNLOADS_DIR
+
+    if not pdf_url or not pdf_url.startswith(("https://", "http://")):
+        raise ValueError("'pdf_url' deve ser uma URL HTTP(S) válida retornada por canva/export-design.")
+
+    doc_url = course_info.get("google_doc")
+    if not doc_url:
+        raise ValueError(f"O curso '{course_key}' não possui 'google_doc' configurado.")
+    apostila_id = extract_doc_id(doc_url)
+
+    s = get_session()
+
+    # 1. Locate sibling Slides folder in Google Drive and derive canonical filename
+    slides_folder = find_sibling_folder(apostila_id, "slides")
+    r_list = s.get(
+        "https://www.googleapis.com/drive/v3/files",
+        params={
+            "q": f"'{slides_folder['id']}' in parents and mimeType='application/pdf' and trashed=false",
+            "fields": "files(id,name,mimeType,size)",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+            "pageSize": 100,
+        },
+    )
+    if r_list.status_code != 200:
+        raise RuntimeError(f"Erro ao listar pasta Slides ({r_list.status_code}): {r_list.text}")
+    existing_pdfs = r_list.json().get("files", [])
+
+    if custom_filename:
+        pdf_filename = custom_filename if custom_filename.lower().endswith(".pdf") else f"{custom_filename}.pdf"
+    else:
+        suffix = None
+        for fobj in existing_pdfs:
+            m_suf = re.match(r"^(?:\(Slides\)\s*)?Aula\s+\d+\s*(-\s*.+?\.pdf)$", fobj["name"], re.IGNORECASE)
+            if m_suf:
+                suffix = m_suf.group(1)
+                break
+        if not suffix:
+            ap_meta = s.get(
+                f"https://www.googleapis.com/drive/v3/files/{apostila_id}",
+                params={"fields": "name", "supportsAllDrives": "true"},
+            ).json()
+            clean_course = re.sub(
+                r"^Apostila\s*[-–:]\s*", "", ap_meta.get("name", course_key), flags=re.IGNORECASE
+            ).strip()
+            suffix = f"- {clean_course}.pdf"
+        pdf_filename = f"(Slides) Aula {lesson_num:02d} {suffix}"
+
+    # 2. Stream-download PDF from Canva URL directly to Downloads folder while hashing MD5
+    os.makedirs(downloads_dir, exist_ok=True)
+    local_pdf_path = os.path.join(downloads_dir, pdf_filename)
+    tmp_local_path = local_pdf_path + ".downloading"
+
+    md5_hasher = hashlib.md5()
+    total_bytes = 0
+    first_chunk = True
+    try:
+        with requests.get(pdf_url, stream=True, timeout=180, allow_redirects=True) as dl:
+            if dl.status_code != 200:
+                raise RuntimeError(
+                    f"Erro ao baixar PDF do Canva ({dl.status_code}): {dl.text[:300]}"
+                )
+            with open(tmp_local_path, "wb") as out_f:
+                for chunk in dl.iter_content(chunk_size=1024 * 1024):
+                    if not chunk:
+                        continue
+                    if first_chunk:
+                        if not chunk.startswith(b"%PDF"):
+                            raise RuntimeError(
+                                f"Arquivo baixado da URL não é um PDF válido (header={chunk[:20]!r})."
+                            )
+                        first_chunk = False
+                    out_f.write(chunk)
+                    md5_hasher.update(chunk)
+                    total_bytes += len(chunk)
+        os.replace(tmp_local_path, local_pdf_path)
+    except Exception:
+        if os.path.exists(tmp_local_path):
+            os.remove(tmp_local_path)
+        raise
+
+    local_md5 = md5_hasher.hexdigest()
+
+    # 3. Upload (or update in-place) PDF in Drive folder 'Slides'
+    existing_target = next(
+        (
+            fobj
+            for fobj in existing_pdfs
+            if norm_key(fobj["name"]) == norm_key(pdf_filename)
+            or re.search(rf"\bAula\s+0*{lesson_num}\b", fobj["name"], re.IGNORECASE)
+        ),
+        None,
+    )
+
+    updated_existing = False
+    created_temp_id = None
+
+    if existing_target:
+        target_file_id = existing_target["id"]
+        updated_existing = True
+    else:
+        if not existing_pdfs:
+            raise RuntimeError(
+                f"A pasta '{slides_folder['name']}' no Drive não possui nenhum PDF modelo para duplicar via Apps Script. "
+                f"O PDF já foi salvo em {local_pdf_path}; suba o primeiro PDF de slides do curso manualmente uma única vez."
+            )
+        # Pick smallest existing PDF as template slot so Apps Script makeCopy is as fast as possible
+        smallest_pdf = min(existing_pdfs, key=lambda x: int(x.get("size") or 10**12))
+        copy_res = _duplicate_file_via_apps_script(
+            template_file_id=smallest_pdf["id"],
+            folder_id=slides_folder["id"],
+            new_name=pdf_filename,
+        )
+        target_file_id = copy_res["id"]
+        created_temp_id = target_file_id
+
+    try:
+        meta = _resumable_upload_pdf(s, target_file_id, local_pdf_path, total_bytes)
+    except Exception:
+        if created_temp_id:
+            s.patch(
+                f"https://www.googleapis.com/drive/v3/files/{created_temp_id}",
+                json={"trashed": True},
+            )
+        raise
+
+    if int(meta.get("size", -1)) != total_bytes or meta.get("md5Checksum") != local_md5:
+        raise RuntimeError(
+            f"Falha de integridade no upload do PDF de slides: esperado size={total_bytes} md5={local_md5}, "
+            f"recebido {meta}"
+        )
+
+    return {
+        "status": "ok",
+        "course": course_key,
+        "lesson_num": lesson_num,
+        "pdf_filename": pdf_filename,
+        "local_pdf_path": local_pdf_path,
+        "bytes": total_bytes,
+        "size_mb": round(total_bytes / (1024 * 1024), 2),
+        "md5": local_md5,
+        "updated_existing": updated_existing,
+        "drive_file_id": meta["id"],
+        "drive_file_url": meta.get("webViewLink") or f"https://drive.google.com/file/d/{meta['id']}/view",
+        "drive_folder_name": slides_folder["name"],
+        "drive_folder_url": f"https://drive.google.com/drive/folders/{slides_folder['id']}",
+    }
+
+
 # ---------------------------------------------------------------------------
 # MCP Schema & JSON-RPC 2.0 Stdio Loop
 # ---------------------------------------------------------------------------
@@ -2087,6 +2301,26 @@ TOOLS_SCHEMA = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "save_slides_pdf",
+        "description": (
+            "Baixa o PDF de slides exportado do Canva (a partir da URL retornada por canva/export-design) para "
+            "/mnt/c/Users/lplim/Downloads/(Slides) Aula XX - <Curso>.pdf e faz upload/atualização automática na "
+            "pasta irmã 'Slides' do curso no Google Drive via upload resumable (suporta arquivos >50 MB) com validação MD5."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "course": {"type": "string", "description": "Nome do curso (ex.: 'filipenses', 'jornada batista', 'profetas menores')."},
+                "lesson_num": {"type": "integer", "description": "Número inteiro da aula (ex.: 7)."},
+                "pdf_url": {"type": "string", "description": "URL de download do PDF retornada pela ferramenta canva/export-design."},
+                "filename": {"type": "string", "description": "Opcional: nome customizado do arquivo PDF (padrão: '(Slides) Aula XX - <Curso>.pdf')."},
+                "downloads_dir": {"type": "string", "description": "Opcional: pasta local de destino (padrão: /mnt/c/Users/lplim/Downloads)."},
+            },
+            "required": ["course", "lesson_num", "pdf_url"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 TOOL_HANDLERS = {
@@ -2097,6 +2331,7 @@ TOOL_HANDLERS = {
     "promote_tmp_to_revisada": tool_promote_tmp_to_revisada,
     "publish_teleprompter": tool_publish_teleprompter,
     "export_lesson_pdf": tool_export_lesson_pdf,
+    "save_slides_pdf": tool_save_slides_pdf,
 }
 
 
