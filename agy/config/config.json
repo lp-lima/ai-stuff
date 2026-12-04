@@ -1,5 +1,11 @@
 {
+  "plugins": {
+    "swarm": {
+      "enabled": true
+    }
+  },
   "userSettings": {
+    "cliRemoteControlHostname": "desktop-lucas-warp-photon",
     "remoteControlHostname": "desktop-lucas-mighty-vector"
   }
-} 
+}

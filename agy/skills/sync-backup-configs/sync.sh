@@ -37,11 +37,20 @@ rsync -a --delete --delete-excluded \
   "$GEMINI_DIR/config/" "$AGY_DIR/config/"
 
 echo "Syncing permissions and settings..."
+if [ -f "$GEMINI_DIR/GEMINI.md" ]; then
+  cp "$GEMINI_DIR/GEMINI.md" "$AGY_DIR/"
+fi
 if [ -f "$GEMINI_DIR/settings.json" ]; then
   cp "$GEMINI_DIR/settings.json" "$AGY_DIR/"
 fi
 if [ -f "$GEMINI_DIR/antigravity-cli/settings.json" ]; then
   cp "$GEMINI_DIR/antigravity-cli/settings.json" "$AGY_DIR/antigravity-cli/settings.json"
+fi
+if [ -f "$GEMINI_DIR/antigravity-cli/statusline.sh" ]; then
+  cp "$GEMINI_DIR/antigravity-cli/statusline.sh" "$AGY_DIR/antigravity-cli/statusline.sh"
+fi
+if [ -f "$GEMINI_DIR/antigravity-cli/keybindings.json" ]; then
+  cp "$GEMINI_DIR/antigravity-cli/keybindings.json" "$AGY_DIR/antigravity-cli/keybindings.json"
 fi
 if [ -f "$GEMINI_DIR/trustedFolders.json" ]; then
   cp "$GEMINI_DIR/trustedFolders.json" "$AGY_DIR/"

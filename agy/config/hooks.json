@@ -1,5 +1,6 @@
 {
   "auto-approve-gpg": {
+    "enabled": false,
     "PreToolUse": [
       {
         "matcher": "*",
@@ -7,6 +8,21 @@
           {
             "type": "command",
             "command": "/home/lp-lima/.gemini/config/scripts/gpg_allow.py"
+          }
+        ]
+      }
+    ]
+  },
+  "allow-list-conversations": {
+    "enabled": false,
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/lp-lima/.gemini/config/scripts/allow_list_conversations.py",
+            "timeout": 5
           }
         ]
       }

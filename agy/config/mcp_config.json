@@ -3,6 +3,9 @@
     "canva": {
       "serverUrl": "https://mcp.canva.com/mcp"
     },
+    "notion": {
+      "url": "https://mcp.notion.com/mcp"
+    },
     "ebd-google": {
       "command": "/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3",
       "args": [
