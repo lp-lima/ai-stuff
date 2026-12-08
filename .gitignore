@@ -13,3 +13,6 @@
 **/.venv/
 **/__pycache__/
 *.pyc
+
+# Backup files created by setup scripts
+*.bak

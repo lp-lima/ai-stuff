@@ -15,6 +15,7 @@ rsync -a --delete --delete-excluded \
   --exclude '.venv' \
   --exclude '__pycache__' \
   --exclude '*.pyc' \
+  --exclude '*.bak' \
   --exclude 'credentials.json' \
   --exclude '*secret*.json' \
   --exclude '*token*.json' \
@@ -28,6 +29,7 @@ echo "Syncing config..."
 rsync -aL --delete --delete-excluded \
   --exclude '__pycache__' \
   --exclude '*.pyc' \
+  --exclude '*.bak' \
   --exclude 'credentials.json' \
   --exclude '*secret*.json' \
   --exclude '*token*.json' \
