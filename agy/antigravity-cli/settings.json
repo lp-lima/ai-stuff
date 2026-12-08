@@ -2,7 +2,8 @@
   "agentMode": "accept-edits",
   "allowNonWorkspaceAccess": true,
   "artifactReviewPolicy": "agent-decides",
-  "model": "Gemini 4 Neon (Low)",
+  "enableTerminalSandbox": true,
+  "model": "Gemini 4 Neon (Medium)",
   "notifications": true,
   "permissions": {
     "allow": [
@@ -53,11 +54,28 @@
       "mcp(ebd-google/*)",
       "command(/home/lp-lima/.gemini/skills/sync-backup-configs/sync.sh)",
       "command(wslpath)",
-      "mcp(notion/notion-fetch)",
-      "mcp(notion/notion-search)",
-      "mcp(notion/notion-create-pages)",
-      "mcp(notion/notion-create-file-upload)",
-      "mcp(notion/notion-update-page)"
+      "command(file)",
+      "write_file(/home/lp-lima/.gemini/skills)",
+      "read_file(/home/lp-lima/.gemini/antigravity-cli/builtin)",
+      "command(curl)",
+      "mcp(notion/*)",
+      "read_url(antigravity.google.com)",
+      "read_file(/home/lp-lima/.gemini/antigravity/builtin)",
+      "command(regex:curl .*)",
+      "command(wget)",
+      "command(/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3 /home/lp-lima/.gemini/skills/import-nubank-expenses/scripts/full_import.py)",
+      "command(python3 /home/lp-lima/.gemini/skills/insights/scripts/extract_sessions.py)",
+      "command(python3 -m py_compile)"
+    ],
+    "deny": [
+      "command(sudo)",
+      "command(rm -rf /)",
+      "read_file(.env)",
+      "write_file(.git/)"
+    ],
+    "ask": [
+      "command(git push)",
+      "command(rm)"
     ]
   },
   "statusLine": {
@@ -65,6 +83,7 @@
     "command": "/home/lp-lima/.gemini/antigravity-cli/statusline.sh",
     "enabled": true
   },
+  "toolPermission": "proceed-in-sandbox",
   "trustedWorkspaces": [
     "/mnt/c/Users/lplim",
     "/home/lp-lima",

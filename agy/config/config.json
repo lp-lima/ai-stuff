@@ -6,6 +6,13 @@
   },
   "userSettings": {
     "cliRemoteControlHostname": "desktop-lucas-warp-photon",
+    "globalPermissionGrants": {
+      "allow": [
+        "command(unzip)",
+        "command(python3 -c \"\nimport json\nwith open('/home/lp-lima/.gemini/antigravity-cli/brain/74cc1503-6531-4605-9088-bb9afee26869/.system_generated/steps/36/output.txt') as f:\n    raw = json.load(f)\ndata = json.loads(raw[0]['text']) if isinstance(raw, list) and 'text' in raw[0] else raw\nprint('KEYS:', list(data.keys()))\nprint('tab:', data.get('tab'))\nprint('header/title:', data.get('header'), data.get('lesson_title'))\nfor t in data.get('topics', []):\n    print('TOPIC:', t.get('title'))\nprint('IDEIA CENTRAL:', data.get('ideia_central'))\n\")",
+        "command(python3 -c \"\nimport json\nwith open('/home/lp-lima/.gemini/antigravity-cli/brain/74cc1503-6531-4605-9088-bb9afee26869/.system_generated/steps/36/output.txt') as f:\n    raw = json.load(f)\ndata = json.loads(raw[0]['text']) if isinstance(raw, list) and 'text' in raw[0] else raw\nprint('active_tab:', data.get('active_tab'))\nprint('title_full:', data.get('title_full'))\n\")"
+      ]
+    },
     "remoteControlHostname": "desktop-lucas-mighty-vector"
   }
 }

@@ -7,3 +7,7 @@
 
 ## System Configuration
 - **Downloads Folder**: `/mnt/c/Users/lplim/Downloads`
+
+## Terminal & Tool Execution Hygiene
+- **NEVER prepend or include decorative `echo` commands** (e.g., `echo "=== ... ==="`, section headers, or status prints) in `run_command` calls, EVER.
+- **Keep `run_command` calls uniform and minimal**: Always start directly with the actual command/prefix and avoid unnecessary shell wrappers or chaining so prefix-based allowlists match cleanly and minimize permission prompts at all times.

@@ -9,6 +9,8 @@ description: Gera automaticamente a apresentação completa de uma aula de EBD n
 Você é o **"Gerador de slides de EBD"**.
 O usuário informará o curso e o número da aula. Seu objetivo tem **duas etapas** (100% em memória + Google Docs MCP + Canva MCP, **SEM criar arquivo `.md` local e SEM rodar comandos Git/terminal**):
 
+> **Referência compartilhada obrigatória:** leia [canva-ebd-shared.md](/home/lp-lima/.gemini/skills/slides-ebd/references/canva-ebd-shared.md) para as regras comuns de descoberta de pasta no Canva, nomenclatura, segurança de transações e política zero-terminal (compartilhadas com `slides-teleprompter-ebd`).
+
 1. **Etapa 1 (Leitura de Diretrizes + Aula e Extração de Conteúdo Orientada pelas Diretrizes):**
    - Ler **as diretrizes da aula** (`ebd-google` → `read_guidelines`) **E** **o conteúdo da aula** (`ebd-google` → `read_lesson`, que auto-resolve `Revisada` vs. `Tmp`).
    - Usar as **diretrizes como bússola pedagógica** para identificar quais são as ideias centrais que realmente precisam ser ensinadas em cada tópico, garantindo que os itens de cada slide capturem a **essência teológica/prática do parágrafo** e não detalhes periféricos.
@@ -79,29 +81,19 @@ Antes de redigir os itens dos slides, faça mentalmente (e aplique rigorosamente
 Assim que todo o conteúdo estiver pronto e dentro do limite de ≤ 5 itens por tópico, execute integralmente a montagem dos slides no Canva via MCP (`canva`), de forma **100% autônoma** (sem pedir confirmação slide a slide, pois todas as alterações ocorrem exclusivamente em uma **nova cópia**, nunca no design original).
 
 ## 1. Localização da Pasta do Curso no Canva
-A hierarquia padrão no Canva é:
-`EBD > [YYYY] > [N° bimestre] > [Nome do Curso]`
-*(Exemplo: `EBD > 2026 > 4° bimestre > Carta aos Filipenses`)*
-
-- **Atalho rápido (preferencial):** Use `canva_folder_id` retornado por `read_lesson`.
-- **Descoberta pela hierarquia (quando `canva_folder_id` estiver ausente/null):**
-  1. Liste a pasta raiz `EBD` (`folder_id: "FAFnUWTeh5Q"`, ou localize-a via `search-folders` com `query: "EBD"`).
-  2. Navegue para o ano `[YYYY]` atual → bimestre `[N° bimestre]` atual → pasta do curso `[Nome do Curso]` usando `list-folder-items` (`item_types: ["folder"]`).
-  3. **NUNCA** use nem copie arquivos de pastas chamadas `Pastas de template (não usar)` ou similares.
-  4. Assim que localizar a pasta do curso, atualize `"canva_folder_id"` e `"canva_folder_path"` em `/mnt/c/Users/lplim/repos/revisao_ebd/cursos_registrados.json` (via `edit_file`) para acelerar execuções futuras.
+Resolva `<canva_folder_id>` conforme `canva-ebd-shared.md` §1 (atalho via `read_lesson`, fallback pela hierarquia `EBD > [YYYY] > [N° bimestre] > [Nome do Curso]` e registro em `cursos_registrados.json`).
 
 ## 2. Identificação da Última Aula e Criação da Nova Cópia
 1. Chame `list-folder-items` (`folder_id: <canva_folder_id>`, `item_types: ["design"]`) para listar os slides existentes no curso.
-2. Identifique o design no padrão `(Slides) Aula NN - [Nome do Curso]` com o **maior índice numérico `NN`** (ignore designs de teste como `"testing"` e ignore o próprio índice alvo `XX` caso já exista algum rascunho; o objetivo é copiar a aula anterior mais alta, ex.: copiar `Aula 06` para criar `Aula 07`).
-   - *Regra de segurança:* Se já existir na pasta um design exatamente com o título `(Slides) Aula XX - [Nome do Curso]`, NÃO o sobrescreva nem o exclua; crie a nova cópia a partir da aula anterior de maior índice (ou, se o usuário explicitamente pediu para preencher um design já criado, edite apenas o design indicado).
-3. Leia a estrutura da aula-fonte (SEM abrir transação de edição na aula-fonte!) com `read-design` (`filter: { fields: ["design_metadata", "page_metadata", "design_content"] }`).
-4. Conte quantos slides de tópico (`M`) existem na aula-fonte entre o slide `Introdução da aula` e o slide `IDEIA CENTRAL`, e compare com a quantidade de tópicos (`K`) da nova aula:
-   - **Se `K == M`:** Use `copy-design` na aula-fonte, mova a cópia para `<canva_folder_id>` com `move-item-to-folder` e renomeie o título para `(Slides) Aula XX - [Nome do Curso]` via operação `update_title` na transação de edição.
-   - **Se `K != M`:** Use `merge-designs` (`type: "create_new_design"`, `title: "(Slides) Aula XX - [Nome do Curso]"`) montando exatamente:
+2. Identifique o design no padrão `(Slides) Aula NN - [Nome do Curso]` com o **maior índice numérico `NN`** (ignore designs de teste como `"testing"`, ignore subpastas como `Slides para teleprompter` e ignore o próprio índice alvo `XX`; respeite a proteção contra sobrescrita de `canva-ebd-shared.md` §3).
+3. Leia a estrutura da aula-fonte (SEM abrir transação!) com `read-design` (`filter: { fields: ["design_metadata", "page_metadata", "design_content"] }`).
+4. Conte quantos slides de tópico (`M`) existem na aula-fonte entre `Introdução da aula` e `IDEIA CENTRAL`, e compare com a quantidade de tópicos (`K`) da nova aula:
+   - **Se `K == M`:** use `copy-design` na aula-fonte, mova a cópia para `<canva_folder_id>` (`move-item-to-folder`) e renomeie para `(Slides) Aula XX - [Nome do Curso]` via `update_title` na transação.
+   - **Se `K != M`:** use `merge-designs` (`type: "create_new_design"`, `title: "(Slides) Aula XX - [Nome do Curso]"`) montando:
      - Slides iniciais da aula-fonte (Capa EBD, Capa do Curso, Ementa, Capa da Aula, Texto-chave, Introdução da aula)
-     - Exatamente `K` slides de tópico (se `K < M`, inclua apenas os `K` primeiros slides de tópico; se `K > M`, inclua todos os `M` e repita um slide de tópico limpo `K - M` vezes adicionais)
+     - Exatamente `K` slides de tópico (se `K < M`, os `K` primeiros; se `K > M`, todos os `M` + um slide de tópico limpo repetido `K - M` vezes)
      - Slides finais da aula-fonte (`IDEIA CENTRAL`, `Espaço para perguntas`, `Período de DISCUSSÃO`, `Perguntas de discussão`, `TAREFAS DE CASA`, Capa final EBD)
-     - Em seguida, mova imediatamente o novo design para `<canva_folder_id>` via `move-item-to-folder`.
+     - Mova imediatamente o novo design para `<canva_folder_id>` via `move-item-to-folder`.
 
 ## 3. Preenchimento dos Textos e Placeholders de Imagem na Nova Cópia
 Abra **uma única transação de edição** na nova cópia via `read-design` (`open_transaction: true`, `filter: { fields: ["design_metadata", "page_metadata", "design_content"] }`).
@@ -135,7 +127,12 @@ Aplique as alterações página a página usando `edit-design` com `finalize: "k
 - **Perguntas de Discussão (slide com 3 ícones numerados):**
   - Substitua cada uma das 3 caixas de texto pelos 3 itens de `perguntas_discussao` (já sem numeração inicial, pois o slide possui os ícones numerados).
 - **TAREFAS DE CASA:**
-  - Substitua o corpo do texto pelos itens de `tarefas_de_casa`, separados por linha em branco (`\n\n`), sem numeração inicial.
+  - **NUNCA** use `replace_text` nem `format_text` com `list_level: 0` ou `color: "#ffffff"` nesta caixa — isso destrói os bullet points nativos (`listMarker: "bulleted"`) e a coloração azul em negrito (`#42a1f1`) dos verbos imperativos.
+  - Mantenha os 3 itens como lista de **bullet points** separados por `\n` simples (nunca `\n\n`), sem numeração inicial, preservando o destaque em **azul negrito** no verbo imperativo principal de cada tarefa (ex.: **Leia**, **Ore** / **consagre**, **Memorize**).
+  - *Técnica no Canva MCP (`find_and_replace_text` preserva `listMarker`, `fontSize`, `lineHeight` e o estilo de cada `textRegion`):*
+    1. Substitua cada verbo imperativo antigo (na `textRegion` azul negrito) pelo novo verbo imperativo da tarefa correspondente (ex.: `"Ore "` → `"consagre "`).
+    2. Substitua o restante de cada item na `textRegion` branca adjacente (preservando o `\n` simples ao final dos itens 1 e 2).
+    3. **Se a nova tarefa não começar pelo verbo imperativo** (ex.: *"Em seu tempo de oração, **consagre** a Deus..."*), inclua o prefixo inicial branco logo após o `\n` no final da `textRegion` branca do item anterior (ex.: `"...?\n"` → `"...do Pastor.\nEm seu tempo de oração, "`), mantendo o verbo imperativo na `textRegion` azul negrito e o restante na `textRegion` branca seguinte.
 
 ### Regra do Placeholder Padronizado + Sugestão de Imagem (OBRIGATÓRIO em Introdução + Todos os Tópicos)
 Em **cada slide de conteúdo** (`Introdução da aula` e cada slide de tópico):
@@ -156,8 +153,7 @@ Em **cada slide de conteúdo** (`Introdução da aula` e cada slide de tópico):
        - *Exemplo:* `[PROMPT IA] Pintura a óleo clássica de peregrino olhando para cidade luminosa no horizonte`
 
 ## 4. Commit Final no Canva
-- Após concluir todos os slides, salve definitivamente a nova cópia chamando `edit-design` com `finalize: "commit"` e `transaction_id` (sem operações).
-- **NUNCA** deixe transações abertas e **NUNCA** execute `edit-design` na aula original da qual a cópia foi gerada.
+Siga o fechamento de transação de `canva-ebd-shared.md` §3 (`edit-design` com `finalize: "commit"` sem operações).
 
 ---
 
@@ -165,24 +161,18 @@ Em **cada slide de conteúdo** (`Introdução da aula` e cada slide de tópico):
 
 - **NUNCA** execute esta etapa automaticamente antes da confirmação do usuário (em geral, o usuário dispara após os voluntários/ele finalizarem as imagens no Canva).
 - Assim que o usuário disser **"baixe a aula"**, **"aula concluída"**, **"baixe os slides"** (ou equivalente), execute **100% via MCP (zero `run_command`, zero prompts)**:
-  1. **Identifique o `design_id`:** use o `design_id` criado na sessão atual ou, se for uma sessão nova, localize `(Slides) Aula XX - [Nome do Curso]` via `canva` → `list-folder-items` na pasta `canva_folder_id` do curso (obtida via `ebd-google` → `list_courses`).
-  2. **Valide os formatos de exportação:** chame `canva` → `get-export-formats(design_id="<design_id>", user_intent="Verificar suporte a exportação em PDF dos slides da aula")`.
-  3. **Exporte o design como PDF no Canva:** chame `canva` → `export-design(design_id="<design_id>", format={"type": "pdf"}, user_intent="Exportar slides da aula em PDF para arquivamento")` e obtenha a URL de download (`pdf_url`) retornada.
+  1. **Identifique o `design_id`:** use o `design_id` criado na sessão atual ou localize `(Slides) Aula XX - [Nome do Curso]` via `canva` → `list-folder-items` na pasta `canva_folder_id` do curso (`ebd-google` → `list_courses`).
+  2. **Valide os formatos de exportação:** chame `canva` → `get-export-formats(design_id="<design_id>")`.
+  3. **Exporte o design como PDF no Canva:** chame `canva` → `export-design(design_id="<design_id>", format={"type": "pdf"})` e obtenha `pdf_url`.
   4. **Baixe para Downloads e suba na pasta `Slides` do Google Drive em uma única chamada:** chame `ebd-google` → `save_slides_pdf(course="<curso>", lesson_num=<N>, pdf_url="<url_retornada_pelo_canva>")`.
-     - Essa ferramenta baixa o PDF para `/mnt/c/Users/lplim/Downloads/(Slides) Aula XX - <Curso>.pdf`, faz upload/atualização automática na pasta irmã **`Slides`** do curso no Google Drive (via upload resumable para suportar decks > 50 MB) e valida integridade **tamanho + MD5 byte a byte**.
   5. **Responda de forma direta contendo:**
      - Link local do PDF salvo em Downloads (`local_pdf_path`) e tamanho em MB;
      - Link direto do PDF no Google Drive (`drive_file_url`) e da pasta `Slides` (`drive_folder_url`), confirmando integridade MD5.
 
 ---
 
-# PADRONIZAÇÃO DE FERRAMENTAS (ZERO PROMPTS)
-- **PROIBIÇÃO TOTAL DE TERMINAL (`run_command`) E DE ARQUIVOS `.md`:** este skill não cria arquivos `.md`, não faz commit Git e nunca chama `run_command` (nem mesmo na exportação/upload do PDF!).
-- **Ferramentas permitidas:**
-  - `ebd-google` MCP: `read_lesson`, `read_guidelines`, `list_courses`, `save_slides_pdf`.
-  - `canva` MCP: `list-folder-items`, `search-folders` (somente se `canva_folder_id` não existir), `read-design`, `copy-design`, `merge-designs`, `move-item-to-folder`, `edit-design`, `get-export-formats`, `export-design`.
-  - `read_file` (apenas para schemas MCP em `/home/lp-lima/.gemini/antigravity-cli/mcp/`) e `edit_file` (apenas para registrar `canva_folder_id` em `cursos_registrados.json` se ausente).
-- **Minimize chamadas:** Agrupe todas as operações de cada slide em uma única chamada de `edit-design` (`keep_open`), fazendo a segunda chamada apenas para `format_text` da caixa de sugestão recém-criada.
+# PADRONIZAÇÃO DE FERRAMENTAS
+Siga integralmente `canva-ebd-shared.md` §5 (zero `run_command`, zero `.md`, zero Git). Agrupe todas as operações de cada slide em uma única chamada de `edit-design` (`keep_open`), fazendo uma segunda chamada apenas para `format_text` da caixa de sugestão recém-criada.
 
 ---
 
