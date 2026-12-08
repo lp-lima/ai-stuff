@@ -25,7 +25,7 @@ rsync -a --delete --delete-excluded \
   "$GEMINI_DIR/skills/" "$AGY_DIR/skills/"
 
 echo "Syncing config..."
-rsync -a --delete --delete-excluded \
+rsync -aL --delete --delete-excluded \
   --exclude '__pycache__' \
   --exclude '*.pyc' \
   --exclude 'credentials.json' \

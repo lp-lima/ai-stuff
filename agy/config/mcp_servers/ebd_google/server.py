@@ -1261,6 +1261,34 @@ def _duplicate_file_via_apps_script(
     return data
 
 
+def _trash_file_via_apps_script(file_id: str) -> Dict[str, Any]:
+    if not os.path.exists(APPS_SCRIPT_SECRET_PATH):
+        raise RuntimeError(f"Configuração do Apps Script não encontrada em {APPS_SCRIPT_SECRET_PATH}.")
+    with open(APPS_SCRIPT_SECRET_PATH, "r", encoding="utf-8") as f:
+        cfg = json.load(f)
+    webapp_url = (cfg.get("webapp_url") or "").strip()
+    secret = (cfg.get("secret") or "").strip()
+    if not webapp_url or not secret or "COLE_AQUI" in webapp_url:
+        raise RuntimeError(f"Configuração inválida em {APPS_SCRIPT_SECRET_PATH}.")
+
+    resp = requests.post(
+        webapp_url,
+        json={
+            "secret": secret,
+            "action": "trash_file",
+            "fileId": file_id,
+        },
+        timeout=30,
+        allow_redirects=True,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"Erro ao mover temporário para lixeira via Apps Script ({resp.status_code}): {resp.text[:300]}")
+    data = resp.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"Apps Script trash_file retornou erro: {data.get('error', data)}")
+    return data
+
+
 def _extract_closing_sections_from_apostila(
     elements: List[Dict[str, Any]]
 ) -> List[Dict[str, Any]]:
@@ -2940,10 +2968,9 @@ def _prepare_cover_image(
             left = (w - new_w) // 2
             box = (left, 0, left + new_w, h)
         else:
-            # Too tall: trim top/bottom equally
+            # Too tall (e.g. 2:3 vs A4): anchor at top (top=0) to protect top-corner logos
             new_h = max(1, int(round(w / target_ratio)))
-            top = (h - new_h) // 2
-            box = (0, top, w, top + new_h)
+            box = (0, 0, w, new_h)
 
         cropped = img.crop(box)
         if mime_type == "image/jpeg" and cropped.mode not in ("RGB", "L"):
@@ -3370,16 +3397,31 @@ def tool_insert_cover_image(args: Dict[str, Any]) -> Dict[str, Any]:
             "estimated_total_pages": est_pages,
         }
     finally:
-        # Clean up temporary Drive image and local cropped file
+        # Revoke temporary public reader permission, then trash via Apps Script (owner) with Drive API fallback
         try:
-            s.patch(
-                f"https://www.googleapis.com/drive/v3/files/{tmp_drive_id}",
+            s.delete(
+                f"https://www.googleapis.com/drive/v3/files/{tmp_drive_id}/permissions/anyoneWithLink",
                 params={"supportsAllDrives": "true"},
-                json={"trashed": True},
                 timeout=30,
             )
         except Exception:
             pass
+        trashed_ok = False
+        try:
+            _trash_file_via_apps_script(tmp_drive_id)
+            trashed_ok = True
+        except Exception:
+            pass
+        if not trashed_ok:
+            try:
+                s.patch(
+                    f"https://www.googleapis.com/drive/v3/files/{tmp_drive_id}",
+                    params={"supportsAllDrives": "true"},
+                    json={"trashed": True},
+                    timeout=30,
+                )
+            except Exception:
+                pass
         if tmp_local_crop and os.path.exists(tmp_local_crop):
             try:
                 os.remove(tmp_local_crop)
@@ -3488,6 +3530,135 @@ def tool_export_guidelines_pdfs(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _ensure_cover_page_full_bleed(pdf_bytes: bytes) -> bytes:
+    """
+    Remove a faixa branca residual (~1.5 pt) que o Google Docs adiciona no topo/esquerda de
+    imagens inline na Página 1 ao exportar PDF. Usa incremental update PDF padrão (sem alterar
+    nenhum outro objeto, fonte ou link), expandindo o recorte e a matriz da capa para sangria
+    total (-1, -1, W+2, H+2) igual ao modelo Profetas maiores.
+    """
+    try:
+        # Locate first Page object (Page 1) and its /MediaBox & /Contents ref
+        page_m = re.search(
+            rb"/Type\s*/Page\b(?!s)(.*?)/Contents\s+(\d+)\s+0\s+R",
+            pdf_bytes,
+            re.DOTALL,
+        )
+        if not page_m:
+            return pdf_bytes
+        page_dict_body = page_m.group(1)
+        contents_obj_id = int(page_m.group(2))
+
+        mb_m = re.search(
+            rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]",
+            page_dict_body,
+        )
+        if not mb_m:
+            mb_m = re.search(
+                rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]",
+                pdf_bytes,
+            )
+        if not mb_m:
+            return pdf_bytes
+        page_w = float(mb_m.group(3)) - float(mb_m.group(1))
+        page_h = float(mb_m.group(4)) - float(mb_m.group(2))
+
+        obj_pat = re.compile(
+            rf"\b{contents_obj_id}\s+0\s+obj\b(.*?)\bendobj\b".encode("ascii"),
+            re.DOTALL,
+        )
+        obj_m = obj_pat.search(pdf_bytes)
+        if not obj_m:
+            return pdf_bytes
+        obj_body = obj_m.group(1)
+        sm = re.search(rb"stream\r?\n(.*?)\r?\nendstream", obj_body, re.DOTALL)
+        if not sm:
+            return pdf_bytes
+        raw_stream = sm.group(1)
+        is_flate = b"/FlateDecode" in obj_body
+        txt = (
+            zlib.decompress(raw_stream).decode("latin1")
+            if is_flate
+            else raw_stream.decode("latin1")
+        )
+
+        # Only patch if Page 1 is a single cover image with no visible text (Tj/TJ)
+        if "Do" not in txt or re.search(r"\bTJ\b|\bTj\b", txt):
+            return pdf_bytes
+
+        clip_img_m = re.search(
+            r"(?m)^([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+re\r?\nW\*?\s+n",
+            txt,
+        )
+        if not clip_img_m:
+            return pdf_bytes
+        cm_m = re.search(
+            r"(?m)^([+-]?\d*\.?\d+)\s+0\s+0\s+-([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s+cm$",
+            txt[clip_img_m.end() :],
+        )
+        if not cm_m:
+            return pdf_bytes
+
+        cx, cy, cw, ch = map(float, clip_img_m.groups())
+        mw, mh, mx, my2 = map(float, cm_m.groups())
+        if not (0.0 < cx <= 6.0 and 0.0 < cy <= 6.0 and cw >= page_w * 0.90 and ch >= page_h * 0.90):
+            return pdf_bytes
+        if not (0.0 < mx <= 6.0 and mw >= page_w * 0.90 and mh >= page_h * 0.90):
+            return pdf_bytes
+
+        # Snap to exact full-bleed (-1, -1, W+2, H+2) matching Profetas maiores
+        bleed_w = round(page_w + 2.0, 2)
+        bleed_h = round(page_h + 2.0, 2)
+        new_clip = f"-1 -1 {bleed_w} {bleed_h} re\nW* n"
+        new_cm = f"{bleed_w} 0 0 -{bleed_h} -1 {round(page_h + 1.0, 2)} cm"
+
+        cm_abs_start = clip_img_m.end() + cm_m.start()
+        cm_abs_end = clip_img_m.end() + cm_m.end()
+        new_txt = (
+            txt[: clip_img_m.start()]
+            + new_clip
+            + txt[clip_img_m.end() : cm_abs_start]
+            + new_cm
+            + txt[cm_abs_end:]
+        )
+
+        # Parse original trailer + startxref for standard PDF incremental update
+        tail = pdf_bytes[-2048:]
+        tr_m = re.search(rb"trailer\s*<<(.*?)>>\s*startxref\s*(\d+)\s*%%EOF", tail, re.DOTALL)
+        if not tr_m:
+            return pdf_bytes
+        tr_dict = tr_m.group(1)
+        prev_xref = int(tr_m.group(2))
+        size_m = re.search(rb"/Size\s+(\d+)", tr_dict)
+        root_m = re.search(rb"/Root\s+(\d+\s+\d+\s+R)", tr_dict)
+        info_m = re.search(rb"/Info\s+(\d+\s+\d+\s+R)", tr_dict)
+        if not size_m or not root_m:
+            return pdf_bytes
+
+        new_stream_bytes = zlib.compress(new_txt.encode("latin1"))
+        base = pdf_bytes if pdf_bytes.endswith(b"\n") else (pdf_bytes + b"\n")
+        obj_offset = len(base)
+        obj_chunk = (
+            f"{contents_obj_id} 0 obj\n<</Filter /FlateDecode\n/Length {len(new_stream_bytes)}>>\nstream\n".encode("ascii")
+            + new_stream_bytes
+            + b"\nendstream\nendobj\n"
+        )
+        xref_offset = obj_offset + len(obj_chunk)
+        info_part = (b"\n/Info " + info_m.group(1)) if info_m else b""
+        xref_chunk = (
+            f"xref\n{contents_obj_id} 1\n{obj_offset:010d} 00000 n \n".encode("ascii")
+            + b"trailer\n<</Size "
+            + size_m.group(1)
+            + b"\n/Root "
+            + root_m.group(1)
+            + info_part
+            + f"\n/Prev {prev_xref}>>\nstartxref\n{xref_offset}\n%%EOF\n".encode("ascii")
+        )
+        return base + obj_chunk + xref_chunk
+    except Exception:
+        return pdf_bytes
+
+
 def tool_export_full_apostila_pdf(args: Dict[str, Any]) -> Dict[str, Any]:
     """
     Exporta integralmente a aba 'Revisada' da apostila do curso como PDF mantendo o nome
@@ -3522,7 +3693,7 @@ def tool_export_full_apostila_pdf(args: Dict[str, Any]) -> Dict[str, Any]:
             f"Erro ao exportar '{doc_title}' (aba '{tab_name}') como PDF "
             f"({exp_resp.status_code}): {exp_resp.text[:300]}"
         )
-    pdf_bytes = exp_resp.content
+    pdf_bytes = _ensure_cover_page_full_bleed(exp_resp.content)
     est_pages = len(re.findall(rb"/Type\s*/Page\b", pdf_bytes))
 
     orphan_headings_detected: List[str] = []

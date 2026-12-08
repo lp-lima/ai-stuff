@@ -13,7 +13,7 @@ As edições são feitas programaticamente via `documents.batchUpdate` na Google
 
 1. **Google Cloud & Service Account:**
    - Reutiliza o projeto GCP `gemini-workspace-mcp-497221` e a Service Account `spreadsheets-editor@gemini-workspace-mcp-497221.iam.gserviceaccount.com` (chave em `/home/lp-lima/.gemini/skills/import-nubank-expenses/assets/credentials.json`).
-   - Reutiliza o ambiente virtual `/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3`.
+   - Utiliza o ambiente virtual dedicado `/home/lp-lima/.gemini/venvs/ebd-google/bin/python3`.
 2. **Compartilhamento dos Documentos:**
    - O Google Doc da **Apostila (Original)** deve estar compartilhado com `spreadsheets-editor@gemini-workspace-mcp-497221.iam.gserviceaccount.com` com permissão de **Editor**.
    - O Google Doc das **Diretrizes** deve estar compartilhado com o mesmo e-mail com permissão de **Leitor** (ou Editor).
@@ -51,14 +51,14 @@ As edições são feitas programaticamente via `documents.batchUpdate` na Google
 Para evitar prompts de leitura/edição de arquivos fora do workspace (`~/.gemini`), **NÃO leia nem edite** nenhum arquivo dentro de `/home/lp-lima/.gemini/`. Passe todos os parâmetros diretamente via linha de comando mantendo sempre o **mesmo prefixo de comando**:
 
 ```bash
-/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py
+/home/lp-lima/.gemini/venvs/ebd-google/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py
 ```
 
 ### Passo 1: Inspeção das Diretrizes (`--mode inspect`)
 Execute o comando passando `--original`, `--diretrizes`, `--mode inspect` e opcionalmente `--aulas`:
 
 ```bash
-/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py --original "<URL_APOSTILA>" --diretrizes "<URL_DIRETRIZES>" --aulas 8 --mode inspect
+/home/lp-lima/.gemini/venvs/ebd-google/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py --original "<URL_APOSTILA>" --diretrizes "<URL_DIRETRIZES>" --aulas 8 --mode inspect
 ```
 *(Se o usuário quiser todas as aulas da apostila, omita `--aulas 8`).*
 
@@ -67,5 +67,5 @@ Execute o comando passando `--original`, `--diretrizes`, `--mode inspect` e opci
 2. Execute novamente o comando com `--mode apply` e `--verse "<NUM>=<TEXTO_NVI>"` (repita `--verse` para cada aula se houver mais de uma):
 
 ```bash
-/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py --original "<URL_APOSTILA>" --diretrizes "<URL_DIRETRIZES>" --aulas 8 --verse "8=Texto exato na NVI 2011" --mode apply
+/home/lp-lima/.gemini/venvs/ebd-google/bin/python3 /home/lp-lima/.gemini/skills/preencher-apostila-de-ebd/scripts/preencher_gdocs.py --original "<URL_APOSTILA>" --diretrizes "<URL_DIRETRIZES>" --aulas 8 --verse "8=Texto exato na NVI 2011" --mode apply
 ```
