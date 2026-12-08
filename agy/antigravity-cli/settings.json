@@ -65,7 +65,8 @@
       "command(wget)",
       "command(/home/lp-lima/.gemini/skills/import-nubank-expenses/venv/bin/python3 /home/lp-lima/.gemini/skills/import-nubank-expenses/scripts/full_import.py)",
       "command(python3 /home/lp-lima/.gemini/skills/insights/scripts/extract_sessions.py)",
-      "command(python3 -m py_compile)"
+      "command(python3 -m py_compile)",
+      "write_file(/mnt/c/Users/lplim/repos/ai-stuff)"
     ],
     "deny": [
       "command(sudo)",
