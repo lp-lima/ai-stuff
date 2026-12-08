@@ -1559,6 +1559,8 @@ def tool_publish_teleprompter(args: Dict[str, Any]) -> Dict[str, Any]:
     original_paragraphs = args.get("original_paragraphs") or []
     source_tab_req = args.get("source_tab", "auto")
     target_doc_id = (args.get("target_doc_id") or "").strip()
+    downloads_dir = args.get("downloads_dir") or DOWNLOADS_DIR
+    download_docx = bool(args.get("download_docx", True))
 
     if not teleprompter_paragraphs:
         raise ValueError("'teleprompter_paragraphs' não pode ser vazio.")
@@ -1735,6 +1737,30 @@ def tool_publish_teleprompter(args: Dict[str, Any]) -> Dict[str, Any]:
             preserve_existing_title_style=not added_orig_tab,
         )
 
+    # 6. Export ONLY the 'Revisada' tab as .docx to Downloads using the Google Doc title
+    local_docx_path = None
+    docx_filename = None
+    docx_bytes_len = 0
+    if download_docx:
+        export_url = f"https://docs.google.com/document/d/{tp_doc_id}/export?format=docx&tab={rev_tab_id}"
+        exp_resp = s.get(export_url)
+        if exp_resp.status_code != 200 or not exp_resp.content.startswith(b"PK"):
+            raise RuntimeError(
+                f"Erro ao exportar aba 'Revisada' de '{doc_name}' como DOCX "
+                f"({exp_resp.status_code}, Content-Type={exp_resp.headers.get('Content-Type')}): "
+                f"{exp_resp.text[:300]}"
+            )
+        safe_doc_name = re.sub(r'[<>:"/\\|?*]+', "-", (doc_name or title).strip()).strip()
+        if not safe_doc_name.lower().endswith(".docx"):
+            docx_filename = f"{safe_doc_name}.docx"
+        else:
+            docx_filename = safe_doc_name
+        os.makedirs(downloads_dir, exist_ok=True)
+        local_docx_path = os.path.join(downloads_dir, docx_filename)
+        with open(local_docx_path, "wb") as f_out:
+            f_out.write(exp_resp.content)
+        docx_bytes_len = len(exp_resp.content)
+
     return {
         "status": "ok",
         "course": course_key,
@@ -1754,6 +1780,9 @@ def tool_publish_teleprompter(args: Dict[str, Any]) -> Dict[str, Any]:
         "revisada_paragraphs_count": len(teleprompter_paragraphs),
         "original_paragraphs_count": len(original_paragraphs),
         "closing_sections_copied": bool(closing_els),
+        "local_docx_path": local_docx_path,
+        "docx_filename": docx_filename,
+        "docx_bytes": docx_bytes_len,
     }
 
 
@@ -3646,7 +3675,9 @@ TOOLS_SCHEMA = [
             "o Google Doc de teleprompter da aula com duas abas padronizadas: "
             "(1) primeira aba 'Revisada' (emoji ✅) com a versão reduzida final + 'Ideia Central', 'Perguntas para reflexão' e "
             "'Tarefas de casa' copiados integralmente da apostila; "
-            "(2) segunda aba 'Original' (emoji ✍🏽) com a versão longa/completa (quando original_paragraphs for informado)."
+            "(2) segunda aba 'Original' (emoji ✍🏽) com a versão longa/completa (quando original_paragraphs for informado). "
+            "Por padrão, também baixa automaticamente apenas a aba 'Revisada' em formato .docx para /mnt/c/Users/lplim/Downloads "
+            "com o título do documento (ex.: '(Telep) Aula XX - Curso YY.docx')."
         ),
         "inputSchema": {
             "type": "object",
@@ -3666,6 +3697,8 @@ TOOLS_SCHEMA = [
                 },
                 "source_tab": {"type": "string", "description": "'auto' (padrão), 'Revisada' ou 'Tmp' para buscar Ideia Central/Reflexão/Tarefas.", "default": "auto"},
                 "target_doc_id": {"type": "string", "description": "Opcional: URL ou ID de um Doc de teleprompter já existente para atualizar diretamente."},
+                "download_docx": {"type": "boolean", "description": "Se true (padrão), baixa automaticamente a aba 'Revisada' em .docx para Downloads.", "default": True},
+                "downloads_dir": {"type": "string", "description": "Opcional: pasta local de destino do .docx (padrão: /mnt/c/Users/lplim/Downloads)."},
             },
             "required": ["course", "lesson_num", "teleprompter_paragraphs"],
             "additionalProperties": False,
