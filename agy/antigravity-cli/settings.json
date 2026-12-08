@@ -3,7 +3,7 @@
   "allowNonWorkspaceAccess": true,
   "artifactReviewPolicy": "agent-decides",
   "enableTerminalSandbox": true,
-  "model": "Claude Sonnet 5.5 (Medium)",
+  "model": "Gemini 4 Neon (Medium)",
   "notifications": true,
   "permissions": {
     "allow": [
